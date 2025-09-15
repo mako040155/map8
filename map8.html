@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html>
+  <head>
+  <meta charset="UTF-8">
+    <title>GPSルート記録ツール（メモ編集付き）</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+      body { margin: 0; font-family: sans-serif; }
+      #map { height: 80vh; width: 100%; }
+      #controls {
+        padding: 10px;
+        text-align: center;
+        background: #f0f0f0;
+      }
+      button, select {
+        margin: 5px;
+        padding: 10px;
+        font-size: 1em;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <div id="controls">
+      <button onclick="startTracking()">記録開始</button>
+      <button onclick="stopTracking()">記録停止</button>
+      <br>
+      <select id="routeList" onchange="loadSelectedRoute()">
+        <option value="">保存済みルートを選択</option>
+      </select>
+      <button onclick="deleteSelectedRoute()">削除</button>
+    </div>
+
+    <script>
+      let map;
+      let route = [];
+      let watchId = null;
+
+      function initMap() {
+        const sabae = { lat: 35.946, lng: 136.184 };
+        map = new google.maps.Map(document.getElementById("map"), {
+          center: sabae,
+          zoom: 15
+        });
+        updateRouteList();
+      }
+
+      function startTracking() {
+        if (navigator.geolocation) {
+          watchId = navigator.geolocation.watchPosition(
+            (position) => {
+              const lat = position.coords.latitude;
+              const lng = position.coords.longitude;
+              const current = { lat, lng, memo: "" };
+
+              route.push(current);
+
+              const marker = new google.maps.Marker({
+                position: current,
+                map: map,
+                title: `現在地: ${lat.toFixed(5)}, ${lng.toFixed(5)}`
+              });
+
+              const infoWindow = new google.maps.InfoWindow({
+                content: `<strong>メモ:</strong> （なし）`
+              });
+
+              marker.addListener("click", () => {
+                const newMemo = prompt("この地点のメモを編集してください", current.memo || "");
+                if (newMemo !== null) {
+                  current.memo = newMemo;
+                  infoWindow.setContent(`<strong>メモ:</strong> ${newMemo || "（なし）"}`);
+                }
+                infoWindow.open(map, marker);
+              });
+
+              if (route.length > 1) {
+                new google.maps.Polyline({
+                  path: route.map(p => ({ lat: p.lat, lng: p.lng })),
+                  geodesic: true,
+                  strokeColor: "#FF0000",
+                  strokeOpacity: 1.0,
+                  strokeWeight: 2,
+                  map: map
+                });
+              }
+
+              map.setCenter(current);
+            },
+            (error) => {
+              alert("位置情報の取得に失敗しました");
+            },
+            { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+          );
+        } else {
+          alert("この端末では位置情報が利用できません");
+        }
+      }
+
+      function stopTracking() {
+        if (watchId !== null) {
+          navigator.geolocation.clearWatch(watchId);
+          watchId = null;
+          alert("記録を停止しました");
+
+          const name = prompt("ルート名を入力してください");
+          const description = prompt("ルートの説明を入力してください");
+
+          if (name && route.length > 0) {
+            saveRoute(name, description, route);
+            alert("ルートを保存しました！");
+            route = [];
+          } else {
+            alert("保存されませんでした（名前が未入力またはルートが空）");
+          }
+        }
+      }
+
+      function saveRoute(name, description, points) {
+        const routeData = { name, description, points };
+        const routes = JSON.parse(localStorage.getItem("routes")) || [];
+        routes.push(routeData);
+        localStorage.setItem("routes", JSON.stringify(routes));
+        updateRouteList();
+      }
+
+      function updateRouteList() {
+        const select = document.getElementById("routeList");
+        select.innerHTML = '<option value="">保存済みルートを選択</option>';
+        const routes = JSON.parse(localStorage.getItem("routes")) || [];
+        routes.forEach((route, index) => {
+          const option = document.createElement("option");
+          option.value = index;
+          option.textContent = `${route.name} - ${route.description}`;
+          select.appendChild(option);
+        });
+      }
+
+      function loadSelectedRoute() {
+        const index = document.getElementById("routeList").value;
+        if (index === "") return;
+        const routes = JSON.parse(localStorage.getItem("routes")) || [];
+        const route = routes[index];
+
+        route.points.forEach((point) => {
+          const marker = new google.maps.Marker({ position: point, map: map });
+
+          const infoWindow = new google.maps.InfoWindow({
+            content: `<strong>メモ:</strong> ${point.memo || "（なし）"}`
+          });
+
+          marker.addListener("click", () => {
+            const newMemo = prompt("この地点のメモを編集してください", point.memo || "");
+            if (newMemo !== null) {
+              point.memo = newMemo;
+              infoWindow.setContent(`<strong>メモ:</strong> ${newMemo || "（なし）"}`);
+            }
+            infoWindow.open(map, marker);
+          });
+        });
+
+        new google.maps.Polyline({
+          path: route.points.map(p => ({ lat: p.lat, lng: p.lng })),
+          map: map,
+          strokeColor: "#0000FF",
+          strokeWeight: 2
+        });
+
+        map.setCenter(route.points[0]);
+      }
+
+      function deleteSelectedRoute() {
+        const index = document.getElementById("routeList").value;
+        if (index === "") return;
+        const routes = JSON.parse(localStorage.getItem("routes")) || [];
+        routes.splice(index, 1);
+        localStorage.setItem("routes", JSON.stringify(routes));
+        updateRouteList();
+        alert("ルートを削除しました");
+      }
+    </script>
+
+    <script async defer
+      src="https://maps.googleapis.com/maps/api/js?key=AIzaSyAfErXfGvOhpDIOGz7YTSQZwJBBz93y2Cw&callback=initMap">
+    </script>
+  </body>
+</html>
